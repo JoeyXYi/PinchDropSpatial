@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151714">
+  <title>PinchDrop · 手机打开场景照片</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; background: #151714; color: #f5f2e8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 2rem, 72rem); margin: auto; padding: clamp(2rem, 7vh, 5rem) 0 2rem; }
+    h1 { margin: 0; font-size: clamp(1.9rem, 4vw, 3.35rem); font-weight: 650; letter-spacing: -.035em; }
+    .instruction, footer { color: #cbcbbd; line-height: 1.55; }
+    .instruction { margin: .6rem 0 1.6rem; }
+    .photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; margin: 0; padding: 0; list-style: none; }
+    .card { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: .55rem; padding: .9rem .65rem .8rem; border: 1px solid #41463d; border-radius: .85rem; background: #20241e; color: inherit; text-align: center; text-decoration: none; }
+    .card:hover { border-color: #ffd394; background: #272c25; }
+    .qr { display: block; width: min(100%, 13.5rem); height: auto; border-radius: .28rem; image-rendering: pixelated; }
+    .name { margin: .3rem 0 0; font-size: clamp(.875rem, 1.7vw, 1rem); font-weight: 650; line-height: 1.45; }
+    .action { color: #ffd394; font-size: .86rem; margin-top: auto; }
+    footer { border-top: 1px solid #363b32; margin-top: 1.7rem; padding-top: .8rem; font-size: .85rem; }
+    footer p { margin: .5rem 0; }
+    footer a { color: #ffd394; text-underline-offset: .16em; }
+    :focus-visible { outline: .16rem solid #ffcb86; outline-offset: .16rem; }
+    @media (max-width: 52rem) { .photos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 25rem) { .photos { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>用手机打开场景照片</h1>
+    <p class="instruction">在头显选好场景，用 iPhone 或 Android 系统相机扫同名二维码。打开原图，露出四边。</p>
+    <ul class="photos" aria-label="PinchDrop 场景照片">
+      <li>
+        <a class="card" href="https://raw.githubusercontent.com/xibihe/PinchDrop/fa87d7d5c636a48ecbf698dbabeb46c8a93025a4/Phone/00-autumn.jpg">
+          <img class="qr" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAagAAAGoAQAAAAA7yUxtAAACi0lEQVR42u1cwW7DUAiz9v//7GlNAJNJPXSH50lOKzXJKz08CzCGFPzkQKxiFatYxSpW561wHT9X4Ovk/jVcS0Sfvhb5hU+OWP3dChRwXsjdn32u7/pu9vAwXhc2uN7E+Fjfn28FLxu8CiD22rodvOz8q8GZjDaxMXh55a8rHnJwm6TG5C8jvFA08O0r/NAELyH3m2xUAsOjWsgens9fWKFvloHJYQVv9vB4POTNC4duVOUMKrlPPDSIh7e0sRlGUflVPiP+ZcI3OvJBM1lLHEg8dOIbGCUKqEpMqEc5YPi8hX9x0XlUEMTwQ81lwet8/rodqCpmTVfQ88RDi/zVWm9JheQwfOH4yV82eAED0yQziZapl23iIRqyVuUlMApiqb8s9I3OWws4WQbVybKHh/l8F2ClPZG726wKVfCyiIdSd2mxzFVTx7886uWulQnR5kXwWFwxe3g8f01/eZApwsFnKZ09PF0vq/9oJcY9J5D8ZcI3lE7ItOFzRjH5y6NeZgM1w1FYmkbRxviXBV4tQ/UMYoPU3bEuyILXab7xa863VShgrhqw7KEB35hcRpHrx79GpApep+MhZBZq970eUxyJhy7+haU6aTOMShqDlw0/lCJZvWzURSZ/ucRDYLMOqb10xiP5yyQetiLP3bMERAVm8DLRN/RBlCH58viXkPngdd6/ADymbjoYYjlb9A2LerlkjRkLfagffTv+5REPSa6eCca/mP6XIT/EUEHhizLblv6XUTxsUapHscW/EP8yw0vEDdGldB6xVI/gZYSXDkqJcjjtlfS/vPDSJx0o11hD9MHLI39JmtJmCqEDOcHLhh/KH6RIs0tvxL+c6q/8+1msYhWrWMXqn1h9A9AtaA632RIxAAAAAElFTkSuQmCC" alt="" width="424" height="424">
+          <h2 class="name">北京 · 银杏</h2>
+          <span class="action">打开原图</span>
+        </a>
+      </li>
+      <li>
+        <a class="card" href="https://raw.githubusercontent.com/xibihe/PinchDrop/fa87d7d5c636a48ecbf698dbabeb46c8a93025a4/Phone/02-waterfall.jpg">
+          <img class="qr" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAagAAAGoAQAAAAA7yUxtAAACj0lEQVR42u1cy04DQQyz+P9/DoKdxM4eOMBhjOQtFW234RDLifMYUL+5EKtYxSpWsYrVfSs819e77wf6r+G5VZiX+L7xgd9csfq7FQg1HuTO87yu9dPfjQ8v4/Vg84B1oHowms/5reBlg9fDIHSErJqPD27By4xfjVjfhSIVvLzyVycpkgp4C5rgZYAXyfTTI/rQBC8yiKkLrRhHb8gVH97PXy0zShg3sn40SPAyiYedvqDl8yjDGpGYeGgQDxuponovaXNI+Yzwy4dfFPXnDnMZkHhopDdO83BS2HQ7XnI/et6DX0u4SyPqUA/doUq9bBIPSwXHpDHqj0Wv4GXAL9ZfOldhDwqV/GWE13QHqeT5Gq+KOT68rTc4kCyRhDKxhCj94HVfz0N7GESuwUQpyeLDy/Uy663SSZiAVWoQHxrgNWCxG79qM7A5HB/e1hucd+1+ITsdqhXjw7t4cfCP0R4y95J3qb8s4qGIwWJhLJ2p4V/45aHnJ4PtseVrRzH5y6dent9SO5dKfm4hxofX9UbpMtR0C2cPkQuIwctAb2geg+y0jdLA6vrGh7f1hsy7MA3FQY2jluQvp/qrdOwvq6Lc4kg89NCHLQ4BGS0TuUr+souHHKjUaEHd8+VBiOB1m19aNEO3ozgLm25w8DLQh7WUPUAFIrGxgpcNvyCDZT1XtGBLf8Mkf4F9w73O1vzKeSKreMh9UG5wQDKZBMngZaI3pl2INVveiS38sqiXVWKUTLxkBTHzL6d4WEsBdiSs17JU+OWi56Hn8rgp9cpm0fNmeIHyYhfOa04WvEzw4i6ALtP3Ecuc/zLLX7WOq0y7flXOwctHH66jDhu+Tbj40KL+yn8/i1WsYhWrWP0Tq08apmYQb+DVXAAAAABJRU5ErkJggg==" alt="" width="424" height="424">
+          <h2 class="name">塞里雅兰瀑布</h2>
+          <span class="action">打开原图</span>
+        </a>
+      </li>
+      <li>
+        <a class="card" href="https://raw.githubusercontent.com/xibihe/PinchDrop/fa87d7d5c636a48ecbf698dbabeb46c8a93025a4/Phone/10-snow.jpg">
+          <img class="qr" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAagAAAGoAQAAAAA7yUxtAAAChUlEQVR42u2c22rDYAyDxd7/nT1oYktOxy66i18DtSVLR3yTD9vyIUV98kKsYhWrWMUqVuetcL1eZ3Wd9bHPCnJVfeGTV6z+bgWivoFf/+0v9/v+9FW5h4d5NSLUdfLys+Y3vAZk7qEJLwGE5Vevb+Flx6uxMFuhc1p4ueUv3HEQojEoZJK/bHihRcav7+hDE16q7y9wrT6ug2a3Ci+HeNhxsKTqwsDrcBleJv4FisPRG+Jz1UVY9IYLL1EZ9LU7LEr5HF4e+avJLICdvUTnR2+4+BfY1mATUSiq5sg9PMtrymbp+EogBNjpiH/5+JeUY9pEhGBE/Mup/npUXyjq+5JmR+7h4foLzGHdp5cRGQZX9IZN/pKGLsD+E/FJLzH38DSvyU8oCo6Wi3t+GV7neXVAbGGxaHGkknhok78m+s1YRXoeqzkfXgb+RQerNf8qKhA2O8LrsH/J7Es7u8vleEV4nY+H0+kdcUj/Av0v8dCkXu70tX3rzl6TydKf99GHbDixB0Ud30o/vCzyF6fLGGEBKCbu34SXQ71MAciWvCxNSRUdXgb56+FEmB2A4qASmX858Zpwp9MuWcau7B8a1V/aQ5w/tbaxp44Or/N6/k0fNrG9IxBeHv6Ft8Zh6bBZ6rTw8tDz0BRWa+i1Ox7h5aIPZWeN+lCjY+KhTf3147788kBZacs9PBsPBYUwAyR53RfHv0ziIblxcU2LMJ2DhZeBPqSeYA8KbwvZiYce8VD31kofdCCvzJd9eGEW2SZPQUXhI3rmHlrwEl1Y9fgZByDx0NC/SlcQsR7kq9RfZvlLP+wezvMpmaeY6cM+6g9HgRV0nncwq7/y62exilWsYhWrf2L1DTERe/rR8UUtAAAAAElFTkSuQmCC" alt="" width="424" height="424">
+          <h2 class="name">伊尔库茨克 · 粉色雪夜</h2>
+          <span class="action">打开原图</span>
+        </a>
+      </li>
+      <li>
+        <a class="card" href="https://raw.githubusercontent.com/xibihe/PinchDrop/fa87d7d5c636a48ecbf698dbabeb46c8a93025a4/Phone/11-lake.jpg">
+          <img class="qr" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAagAAAGoAQAAAAA7yUxtAAACiklEQVR42u1cwU7kUAyz+P9/DqJtHKeICxyekTyAdqadXJ6VxHHcRf3mhUQlKlGJSlSizkfhfn19Ql967t43wLe4bnzgN69E/T1qgfMgd/17vX/g429/N2d4GK8bG9xvqkG7gbuvz7eClw1eTDB0HXwuN27Byy2/innWHQ1yP3g59a8Lp+5enVR3I6v0LyO8XuXvh5/wQxO8hty/yMZzrcsgXznD8/0Lq/TNbShrRPAyqYc9K6OabhRHMSX3qYcG9bCRKhKO58qTTzM+I/nlk19zCVokJedSD234xpB3NKMfRarJSPi8SX69ZI4SSWN0qsq8bJJfFJ66gRE6kg/V7XOGh/OrZpfSo3MNwxeOn/5lUw/XnyhREOEw87JJPRRxfqR63VgSweBlMH+RE84yhSSjsPaXwcti/uKekrPzICQbluSXA16i0Dde/LxoSPqXB17i3lh6IUnh5oo5w9N4cX8sSGkt5A4s+eXAN4qq4XgA+EH2zelfNvoGhiROR9tGNzawnOFpfYMCr5qjVNMAxIWYMzTQowBIk9rChxgQg5cFnxeVoxNOprFZOQcvD32DWNTLGjCsgyJV8Dqub6x5S9j728WR/HKZv6D7SegyrNQhELwc+PwSdJc49fIIpB769C/pYCWzl2AaP5tNftUwRMyecpjIKpA5w9N4LZDUnL3IfPQNo3pIm4Z61zq/8jyRGz/Up7xGlCKHh2AavM7Xw7clFMLzkf2X27zc2SN7FXXeANl/WdXD8Yy+cYOYpZJfJnjt/ME32yi/HT7vhJfYNdQzL9NZ8ssqv5a7d/vakOe/3PpXiT0bte02S7DKGVrww3m+HKJu6Dos+eU0f+V/P0tUohKVqET9k6hP61VgFq1OScYAAAAASUVORK5CYII=" alt="" width="424" height="424">
+          <h2 class="name">伊尔库茨克 · 湖畔</h2>
+          <span class="action">打开原图</span>
+        </a>
+      </li>
+    </ul>
+    <footer>
+      <p>扫码需联网。离线时，把交付压缩包中 <code>phone/photos</code> 的原图传到手机相册，或解压后打开 <code>phone/index.html</code>。</p>
+      <p>摄影 © 2026 希彼赫（XBH）。四张照片随 PinchDrop 用于非商业体验和演示。单独复用或商用请联系作者。<a href="https://github.com/xibihe/PinchDrop/blob/fa87d7d5c636a48ecbf698dbabeb46c8a93025a4/NOTICE">完整使用条款</a></p>
+    </footer>
+  </main>
+</body>
+</html>

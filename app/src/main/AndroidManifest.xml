@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
+
+    <application
+        android:name=".PinchDropApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/backup_rules"
+        android:icon="@drawable/ic_pinched_light"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/supported_locales"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PinchDropSpatial">
+        <meta-data android:name="com.pico.spatial.SPATIAL_APP" android:value="true" />
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|uiMode|keyboardHidden|navigation|keyboard"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="pico.spatial.stage.id" android:value="PinchDropStage" />
+            <meta-data android:name="pico.spatial.stage.style" android:value="1" />
+        </activity>
+    </application>
+</manifest>

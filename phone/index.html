@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151714">
+  <title>PinchDrop · 手机照片</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151714; color: #f5f2e8; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    main { max-width: 55rem; padding: 2.5rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left)); margin: auto; }
+    h1 { font-size: clamp(2rem, 8vw, 3.5rem); margin: 0; font-weight: 650; letter-spacing: -.05em; }
+    p { color: #c7c7b9; line-height: 1.55; }
+    nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin: 1.5rem 0 2rem; }
+    .card { border: 1px solid #454a40; border-radius: .85rem; overflow: hidden; color: inherit; text-decoration: none; background: #20241e; }
+    .card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; }
+    .card span { display: block; padding: .8rem; font-size: .95rem; }
+    :focus-visible { outline: .18rem solid #ffcb86; outline-offset: .15rem; }
+    footer, footer a { color: #b6b8ac; font-size: .8rem; }
+    #viewer { position: fixed; inset: 0; background: black; display: grid; place-items: center; overflow: hidden; }
+    #frame { position: relative; margin: 0; line-height: 0; }
+    #photo { display: block; max-width: 100vw; max-height: 100vh; max-height: 100dvh; width: auto; height: auto; }
+    .corners { position: absolute; inset: 0; pointer-events: none; }
+    .corner { position: absolute; width: .85rem; height: .85rem; color: white; border: solid currentColor; filter: drop-shadow(0 0 1.5px black); }
+    .corner b { position: absolute; padding: .1rem .3rem; border-radius: .3rem; line-height: 1.1; font: 650 .7rem system-ui; background: #111c; }
+    .bl { bottom: 0; left: 0; border-width: 0 0 2px 2px; }
+    .br { bottom: 0; right: 0; border-width: 0 2px 2px 0; }
+    .tr { top: 0; right: 0; border-width: 2px 2px 0 0; }
+    .bl b { left: .35rem; bottom: .35rem; } .br b { right: .35rem; bottom: .35rem; } .tr b { right: .35rem; top: .35rem; }
+    #tools { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: .5rem; align-items: center; background: #151714ef; padding: .45rem; border-radius: 2rem; }
+    #tools button, #tools a { appearance: none; border: 1px solid #72766a; border-radius: 1.5rem; color: white; background: #24271f; padding: .65rem .85rem; text-decoration: none; font: 550 .85rem system-ui; white-space: nowrap; }
+    #tools button[aria-pressed="true"] { border-color: #ffcb86; color: #ffdda9; }
+    @media (min-width: 45rem) { nav { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  </style>
+</head>
+<body>
+  <main id="gallery">
+    <h1>PinchDrop</h1>
+    <p id="instruction">选头显里同名的照片，完整显示四边。对准时保持手机不动。轻点照片中央可显示三个定位角或返回。</p>
+    <nav id="scenes" aria-label="场景"></nav>
+    <footer>© 2026 希彼赫 XBH · <a href="./NOTICE">素材使用条款 / Artwork terms</a></footer>
+  </main>
+  <section id="viewer" aria-label="场景照片" tabindex="-1" hidden>
+    <figure id="frame">
+      <img id="photo" alt="" draggable="false">
+      <div class="corners" id="corners" aria-hidden="true" hidden>
+        <span class="corner bl"><b>1</b></span><span class="corner br"><b>2</b></span><span class="corner tr"><b>3</b></span>
+      </div>
+    </figure>
+    <div id="tools" hidden><button type="button" id="guides" aria-pressed="false">定位角</button><a id="exit" href="#gallery">返回相册</a></div>
+  </section>
+  <script>
+    const scenes = [
+      ['00-autumn', '北京 · 银杏', 'Beijing · Ginkgo'],
+      ['02-waterfall', '塞里雅兰瀑布', 'Seljalandsfoss'],
+      ['10-snow', '伊尔库茨克 · 粉色雪夜', 'Irkutsk · Pink Snow at Night'],
+      ['11-lake', '伊尔库茨克 · 湖畔', 'Irkutsk · Snow by the Lake'],
+    ];
+    const zh = (navigator.language || 'zh').toLowerCase().startsWith('zh');
+    const $ = id => document.getElementById(id);
+    const photoUrl = id => 'photos/' + id + '.jpg';
+    if (!zh) {
+      document.documentElement.lang = 'en';
+      document.title = 'PinchDrop · Phone photos';
+      $('instruction').textContent = 'Open the same photo as in the headset. Show all four edges and keep the phone still. Tap the center for corner guides or to return.';
+      $('scenes').setAttribute('aria-label', 'Scenes');
+      $('viewer').setAttribute('aria-label', 'Matching photo');
+      $('guides').textContent = 'Corner guides';
+      $('exit').textContent = 'Gallery';
+    }
+    for (const [id, zhTitle, enTitle] of scenes) {
+      const card = document.createElement('a');
+      card.className = 'card';
+      card.href = '#' + id;
+      const thumbnail = document.createElement('img');
+      thumbnail.src = photoUrl(id);
+      thumbnail.alt = '';
+      thumbnail.decoding = 'async';
+      const label = document.createElement('span');
+      label.textContent = zh ? zhTitle : enTitle;
+      card.append(thumbnail, label);
+      $('scenes').append(card);
+    }
+    let activeId;
+    function update() {
+      const scene = scenes.find(([id]) => '#' + id === location.hash);
+      $('gallery').hidden = Boolean(scene);
+      $('viewer').hidden = !scene;
+      $('tools').hidden = true;
+      if (scene) {
+        activeId = scene[0];
+        $('photo').src = photoUrl(activeId);
+        $('photo').alt = scene[zh ? 1 : 2];
+        $('viewer').focus({preventScroll: true});
+      } else {
+        $('photo').removeAttribute('src');
+        if (activeId) document.querySelector('a[href="#' + activeId + '"]').focus({preventScroll: true});
+      }
+    }
+    // Physical calibration fingers touch the image corners. Only its middle opens controls.
+    $('viewer').addEventListener('click', event => {
+      if ($('tools').contains(event.target)) return;
+      const r = $('photo').getBoundingClientRect();
+      const x = (event.clientX - r.left) / r.width;
+      const y = (event.clientY - r.top) / r.height;
+      if (x > .22 && x < .78 && y > .22 && y < .78) $('tools').hidden = !$('tools').hidden;
+    });
+    $('guides').addEventListener('click', () => {
+      $('corners').hidden = !$('corners').hidden;
+      $('guides').setAttribute('aria-pressed', String(!$('corners').hidden));
+      $('tools').hidden = true;
+      $('viewer').focus({preventScroll: true});
+    });
+    window.addEventListener('hashchange', update);
+    window.addEventListener('keydown', event => {
+      if ($('viewer').hidden) return;
+      if (event.key === 'Escape') location.hash = 'gallery';
+      if (event.key === 'Tab' && $('tools').hidden) {
+        event.preventDefault();
+        $('tools').hidden = false;
+        $('guides').focus();
+      }
+    });
+    update();
+  </script>
+</body>
+</html>
