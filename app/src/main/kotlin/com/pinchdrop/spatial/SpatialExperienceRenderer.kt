@@ -490,7 +490,8 @@ private fun createCardMesh(): MeshResource {
         Vector3(-0.5f, -0.5f, 0f), Vector3(0.5f, -0.5f, 0f),
         Vector3(0.5f, 0.5f, 0f), Vector3(-0.5f, 0.5f, 0f),
     )
-    val uv = listOf(Vector2(0f, 1f), Vector2(1f, 1f), Vector2(1f, 0f), Vector2(0f, 0f))
+    // The SDK samples bitmap row 0 at v = 1, so the upright card maps its top vertices to v = 1.
+    val uv = listOf(Vector2(0f, 0f), Vector2(1f, 0f), Vector2(1f, 1f), Vector2(0f, 1f))
     val model = MeshModel(positions, listOf(0, 1, 2, 0, 2, 3), uv0 = uv)
     return MeshResource.createWithMeshModel(model, name = "PinchDrop photo card")
 }

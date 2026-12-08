@@ -48,7 +48,7 @@ internal class PhotoFlow {
             val r = g.radius * sqrt(fraction * fade)
             if (r <= 0f) continue
 
-            // Two slender, interleaved currents with varying speeds keep flowing through the chime.
+            // Two slender, interleaved currents with varying speeds keep flowing through the stream.
             val a = g.angle + g.rate * (flowSeconds + t)
             val s = sin(a)
             val c = cos(a)

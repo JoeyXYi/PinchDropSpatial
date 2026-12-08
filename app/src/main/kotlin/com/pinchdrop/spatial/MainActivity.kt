@@ -149,8 +149,6 @@ private fun PinchDropStage(
     var handPermissionRequired by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     val tracking = remember { SpatialTracking() }
-    val chimes = remember(context) { StageChimes(context) }
-    DisposableEffect(chimes) { onDispose { chimes.close() } }
 
     fun readTrackingPermission() {
         permissionGranted = context.checkSelfPermission(HAND_PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -546,7 +544,6 @@ private fun PinchDropStage(
                         if (issue == null) {
                             controlsExpanded = false
                             phoneRehearsalAligned = debugMode == DebugMode.PHONE
-                            chimes.aligned()
                             Log.i(LOG_TAG, "MANUAL_ALIGNMENT complete")
                         } else {
                             controlsExpanded = true
@@ -557,8 +554,6 @@ private fun PinchDropStage(
                         alignmentError = R.string.align_tracking_retry
                         quickFallback = true
                         controlsExpanded = true
-                    } else if (completedCorner != null) {
-                        chimes.corner()
                     }
                 }
                 alignmentGuide = calibration?.guide
@@ -580,9 +575,7 @@ private fun PinchDropStage(
                     Log.i(LOG_TAG, "PICKUP_STATUS ${simulation.status}")
                     previousStatus = simulation.status
                     when (simulation.status) {
-                        PickupStatus.OPEN_TO_REVEAL -> chimes.gathered()
                         PickupStatus.REVEALING -> {
-                            chimes.reveal()
                             captureClock?.start(now)
                             val seed = simulation.reveal?.center
                             if (seed != null) movingHand?.let { Log.i(LOG_TAG, "DEBUG_CARRY " + it.releaseEvidence(seed)) }

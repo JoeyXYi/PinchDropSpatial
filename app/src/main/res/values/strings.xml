@@ -23,8 +23,8 @@
     <string name="waiting_hand">Show the tracking hand with your index finger and thumb visible.</string>
     <string name="permission_hand">Allow hand tracking or choose Preview. For phone alignment, start at the matching photo’s bottom-left corner.</string>
     <string name="request_permission">Allow hand tracking</string>
-    <string name="right_hand">Right hand</string>
-    <string name="left_hand">Left hand</string>
+    <string name="switch_to_left_hand">Use left hand</string>
+    <string name="switch_to_right_hand">Use right hand</string>
     <string name="lift_hand">Open your hand to begin.</string>
     <string name="pinch_ready">Pinch and hold.</string>
     <string name="pinch_collecting">Hold while the color gathers in your palm.</string>
@@ -36,7 +36,7 @@
     <string name="align_bottom_right">Touch bottom right</string>
     <string name="align_top_right">Touch top right</string>
     <string name="align_center">Touch the photo center</string>
-    <string name="align_keep_still">Extend your index finger. Hold until the tone or next step.</string>
+    <string name="align_keep_still">Extend your index finger. Hold until the next step appears.</string>
     <string name="align_tracking_retry">Couldn’t capture the point. Bring the photo and your fingertip into view, then try again.</string>
     <string name="align_shape_retry">Show the whole photo. If there are black bars, use the corners where the photo meets the bars.</string>
     <string name="align_order_retry">Keep the photo facing you. Start again from the bottom-left corner.</string>

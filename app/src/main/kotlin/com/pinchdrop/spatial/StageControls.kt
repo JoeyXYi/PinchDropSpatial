@@ -179,9 +179,15 @@ internal fun StageControls(
                 StageButton(stringResource(R.string.choose_scene), modifier = Modifier.weight(1f)) {
                     page = ControlPage.SCENES
                 }
-                StageButton(stringResource(if (rightHand) R.string.right_hand else R.string.left_hand), onClick = onToggleHand)
-                StageButton(stringResource(R.string.reset), enabled = sceneReady) { onCommand(StageCommand.REPLAY) }
-                StageButton(stringResource(R.string.close), onClick = onExit)
+                StageButton(
+                    stringResource(if (rightHand) R.string.switch_to_left_hand else R.string.switch_to_right_hand),
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleHand,
+                )
+                StageButton(stringResource(R.string.reset), modifier = Modifier.weight(1f), enabled = sceneReady) {
+                    onCommand(StageCommand.REPLAY)
+                }
+                StageButton(stringResource(R.string.close), modifier = Modifier.weight(1f), onClick = onExit)
             }
         }
     }
