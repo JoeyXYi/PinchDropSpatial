@@ -98,7 +98,7 @@ internal enum class DebugMode {
     val usesVirtualHand: Boolean get() = this == PICKUP || this == PICKUP_IN_VIEW || movingPickup
 }
 internal enum class StageCommand {
-    ALIGN_PHONE, ALIGN_CENTER, CANCEL_ALIGNMENT, VIRTUAL_PHOTO, PREVIEW, REPLAY, RESET;
+    ALIGN_PHONE, ALIGN_CENTER, CANCEL_ALIGNMENT, VIRTUAL_PHOTO, PREVIEW, REPLAY;
 
     val usesHands: Boolean get() = this == ALIGN_PHONE || this == ALIGN_CENTER || this == VIRTUAL_PHOTO
 }
@@ -122,11 +122,13 @@ private fun PinchDropStage(
     var controlsExpanded by remember { mutableStateOf(true) }
     var viewingOnly by remember { mutableStateOf(false) }
     var closingStage by remember { mutableStateOf(false) }
+    var controlsMinimizedForPhoto by remember { mutableStateOf(false) }
     var sceneReady by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var widthMm by remember { mutableIntStateOf(preferences.getInt("quick_width_mm", 69).coerceIn(35, 200)) }
-    var rightHand by remember { mutableStateOf(preferences.getBoolean("right_hand", true)) }
+    // Preserve the layout choice from older installs. Pickup always considers both hands.
+    val preferredPhotoOnRight = remember(preferences) { preferences.getBoolean("right_hand", true) }
     val distancePreference = "reveal_distance_cm_${scene.id}"
     val heightPreference = "reveal_height_cm_${scene.id}"
     var scenePlacement by remember(scene.id) {
@@ -161,27 +163,41 @@ private fun PinchDropStage(
         navigator.openWindowContainer(CONTROLS_WINDOW_ID, CONTROLS_WINDOW_TAG)
     }
 
-    BackHandler(enabled = started && !controlWindow.attached && !closingStage) {
-        openControlsWindow()
-        Log.i(LOG_TAG, "CONTROLS_WINDOW_RECOVER back")
+    fun minimizeControlsForPhoto() {
+        if (controlWindow.visible) {
+            controlsMinimizedForPhoto = navigator.minimizeWindowContainer(CONTROLS_WINDOW_ID, CONTROLS_WINDOW_TAG)
+            Log.i(LOG_TAG, "CONTROLS_WINDOW_MINIMIZE photo result=$controlsMinimizedForPhoto")
+        }
+    }
+
+    fun restoreControlsAfterPhoto() {
+        if (!controlsMinimizedForPhoto) return
+        controlsMinimizedForPhoto = false
+        val restored = navigator.restoreWindowContainer(CONTROLS_WINDOW_ID, CONTROLS_WINDOW_TAG)
+        Log.i(LOG_TAG, "CONTROLS_WINDOW_RESTORE photo result=$restored")
+    }
+
+    BackHandler(enabled = started && !closingStage && (!controlWindow.visible || controlsMinimizedForPhoto)) {
+        controlsMinimizedForPhoto = false
+        if (navigator.restoreWindowContainer(CONTROLS_WINDOW_ID, CONTROLS_WINDOW_TAG)) {
+            Log.i(LOG_TAG, "CONTROLS_WINDOW_RESTORE back")
+        } else if (!controlWindow.attached) {
+            openControlsWindow()
+            Log.i(LOG_TAG, "CONTROLS_WINDOW_RECOVER back")
+        }
     }
 
     DisposableEffect(lifecycle, tracking) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) stageEpoch++
+            if (event == Lifecycle.Event.ON_STOP) {
+                tracking.stop()
+                stageEpoch++
+            }
             if (event == Lifecycle.Event.ON_RESUME) readTrackingPermission()
             started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
-    }
-
-    DisposableEffect(started, renderRoot, tracking) {
-        if (started && renderRoot != null) {
-            tracking.start()
-            handPermissionRequired = tracking.handPermissionRequired
-        }
-        onDispose { tracking.stop() }
     }
 
     LaunchedEffect(permissionGranted) {
@@ -243,10 +259,10 @@ private fun PinchDropStage(
             quickFallback = quickFallback,
             widthMm = widthMm,
             placement = scenePlacement.takeIf { status.key == R.string.reveal_done },
-            rightHand = rightHand,
             showPermission = !permissionGranted && handPermissionRequired,
             onScene = { selected ->
                 if (selected != scene) {
+                    restoreControlsAfterPhoto()
                     sceneReady = false
                     loadFailed = false
                     alignmentGuide = null
@@ -284,11 +300,6 @@ private fun PinchDropStage(
                     }
                 }
             },
-            onToggleHand = {
-                rightHand = !rightHand
-                preferences.edit { putBoolean("right_hand", rightHand) }
-                command = StageCommand.RESET
-            },
             onPermission = askForHands,
             onRetry = { reloadKey++ },
             onHidePanel = {
@@ -312,8 +323,9 @@ private fun PinchDropStage(
             runCatching { navigator.closeWindowContainer(CONTROLS_WINDOW_ID, CONTROLS_WINDOW_TAG) }
         }
     }
-    LaunchedEffect(navigator, started) {
-        if (started && !controlWindow.attached && !closingStage) {
+    LaunchedEffect(navigator) {
+        snapshotFlow { started }.first { it }
+        if (!controlWindow.attached && !closingStage) {
             openControlsWindow()
             Log.i(LOG_TAG, "CONTROLS_WINDOW open")
         }
@@ -347,10 +359,10 @@ private fun PinchDropStage(
         val loadStart = SystemClock.elapsedRealtime()
         Log.i(LOG_TAG, "SCENE_LOAD_START ${selectedScene.id}")
         try {
-            renderer = SpatialExperienceRenderer(context, world)
+            renderer = SpatialExperienceRenderer(context, world, selectedScene.splatPerformanceMode)
             val photo = renderer.loadPhoto(selectedScene.photoAssetPath)
             val photoReady = SystemClock.elapsedRealtime()
-            renderer.loadScene(selectedScene.modelAssetPath, selectedScene.motionAssetPath)
+            renderer.loadScene(selectedScene.modelAssetPath)
             val simulation = PickupSimulation(photo)
             var renderedPlacement = scenePlacement
             simulation.applyScenePlacement(renderedPlacement)
@@ -382,6 +394,7 @@ private fun PinchDropStage(
             var permissionCheckAt = 0.0
             var activeEpoch = stageEpoch
             var viewingIdle = false
+            var standbyIdle = false
             while (world.valid) {
                 if (activeEpoch != stageEpoch) {
                     cadence.reset()
@@ -402,7 +415,44 @@ private fun PinchDropStage(
                     snapshotFlow { started }.first { it }
                     continue
                 }
-                if (simulation.status == PickupStatus.REVEALED && calibration == null && pending == null && command == null) {
+                val noWorkRequested = calibration == null && pending == null && command == null
+                if (simulation.status == PickupStatus.NEEDS_PHOTO && noWorkRequested && debugMode == null) {
+                    tracking.stop()
+                    retainedHead = null
+                    permissionCheckAt = 0.0
+                    if (renderer.hasPendingFinalUpload) {
+                        renderer.render(simulation, head = null, showPhotoCard = virtualPhoto)
+                        if (renderer.hasPendingFinalUpload) {
+                            withFrameNanos { }
+                            continue
+                        }
+                    }
+                    readTrackingPermission()
+                    val permissionMissing = !permissionGranted && handPermissionRequired
+                    status = statusHint(
+                        waitingForHead = false,
+                        handAvailable = false,
+                        handPermissionMissing = permissionMissing,
+                        alignmentError = alignmentError,
+                        waitingForCommand = false,
+                        status = PickupStatus.NEEDS_PHOTO,
+                    )
+                    if (!standbyIdle) {
+                        Log.i(LOG_TAG, "SCENE_PANEL_IDLE scene=${selectedScene.id}")
+                        standbyIdle = true
+                    }
+                    val wasPanelVisible = controlWindow.visible
+                    snapshotFlow {
+                        !started || stageEpoch != activeEpoch || command != null ||
+                            controlWindow.visible != wasPanelVisible ||
+                            (!permissionGranted && handPermissionRequired) != permissionMissing
+                    }.first { it }
+                    continue
+                }
+                standbyIdle = false
+                if (simulation.status == PickupStatus.REVEALED && noWorkRequested) {
+                    tracking.stop()
+                    permissionCheckAt = 0.0
                     val placement = scenePlacement
                     val moved = placement != renderedPlacement
                     if (moved) simulation.applyScenePlacement(placement)
@@ -434,6 +484,7 @@ private fun PinchDropStage(
                     continue
                 }
                 viewingIdle = false
+                tracking.start()
                 val frameNanos = withFrameNanos { it }
                 val callbackNanos = SystemClock.elapsedRealtimeNanos()
                 val now = frameNanos / 1_000_000_000.0
@@ -445,11 +496,12 @@ private fun PinchDropStage(
                 }
                 // Tracking poses use Stage coordinates. Effects are parented to the SpatialView root.
                 val trackedHead = tracking.headAt(now) ?: if (debugMode != null) DEBUG_HEAD else null
-                val trackedHand = tracking.handAt(now, rightHand)
-                val local = if (trackedHead != null || trackedHand != null) StageSpace(world) else null
+                val trackedHands = tracking.handsAt(now)
+                val local = if (trackedHead != null || !trackedHands.isEmpty) StageSpace(world) else null
                 val head = trackedHead?.let { local?.head(it) }
                 if (head != null) retainedHead = head
-                var hand = trackedHand?.let { local?.hand(it) }
+                val localHands = if (local == null) trackedHands else trackedHands.map(local::hand)
+                var rehearsedHand: TrackedHand? = null
                 command?.let {
                     pending = it
                     command = null
@@ -457,6 +509,7 @@ private fun PinchDropStage(
                 pending?.let { action ->
                     when (action) {
                         StageCommand.ALIGN_PHONE, StageCommand.ALIGN_CENTER -> if (head != null) {
+                            restoreControlsAfterPhoto()
                             simulation.clearPhotoPose()
                             virtualPhoto = false
                             alignmentError = null
@@ -472,14 +525,16 @@ private fun PinchDropStage(
                         }
                         StageCommand.VIRTUAL_PHOTO -> if (head != null) {
                             controlsExpanded = false
-                            simulation.setPhotoPose(virtualPhotoPose(head, photo.aspect))
+                            simulation.setPhotoPose(virtualPhotoPose(head, photo.aspect, preferredPhotoOnRight))
                             virtualPhoto = true
+                            minimizeControlsForPhoto()
                             alignmentError = null
                             quickFallback = false
                             calibration = null
                             pending = null
                         }
                         StageCommand.PREVIEW -> if (head != null) {
+                            restoreControlsAfterPhoto()
                             simulation.clearPhotoPose()
                             simulation.showPreview(now, head)
                             virtualPhoto = false
@@ -490,18 +545,10 @@ private fun PinchDropStage(
                         }
                         StageCommand.REPLAY -> {
                             simulation.reset()
+                            if (virtualPhoto) minimizeControlsForPhoto()
                             alignmentError = null
                             quickFallback = false
                             calibration = null
-                            pending = null
-                        }
-                        StageCommand.RESET -> {
-                            simulation.clearPhotoPose()
-                            virtualPhoto = false
-                            alignmentError = null
-                            quickFallback = false
-                            calibration = null
-                            if (debugMode?.usesVirtualHand == true) debugInitialized = true
                             pending = null
                         }
                     }
@@ -509,7 +556,7 @@ private fun PinchDropStage(
                 if (debugMode == DebugMode.PHONE && head != null) {
                     val rehearsal = phoneRehearsal ?: PhoneRehearsal(head, photo.aspect).also { phoneRehearsal = it }
                     val target = calibration?.guide?.target
-                    hand = when {
+                    rehearsedHand = when {
                         target != null -> rehearsal.align(now, target)
                         phoneRehearsalAligned -> rehearsal.performPickup(now)
                         else -> null
@@ -519,7 +566,8 @@ private fun PinchDropStage(
                     if (!debugInitialized) {
                         controlsExpanded = false
                         virtualPhoto = true
-                        simulation.setPhotoPose(virtualPhotoPose(head, photo.aspect))
+                        simulation.setPhotoPose(virtualPhotoPose(head, photo.aspect, rightHand = true))
+                        minimizeControlsForPhoto()
                         if (debugMode.movingPickup) {
                             movingHand = MovingHandRehearsal(head, now, freezePalmJoint = debugMode == DebugMode.MOVING_PICKUP_STALE_PALM)
                         }
@@ -528,13 +576,19 @@ private fun PinchDropStage(
                         Log.i(LOG_TAG, "DEBUG_PICKUP virtual photo placed")
                     }
                     debugStartedAt?.let { debugStart ->
-                        hand = movingHand?.sample(now, simulation.status) { marker ->
+                        rehearsedHand = movingHand?.sample(now, simulation.status) { marker ->
                             Log.i(LOG_TAG, "DEBUG_CARRY $marker")
                         } ?: simulatedHand(head, now - debugStart, centered = debugMode == DebugMode.PICKUP_IN_VIEW)
                     }
                 }
+                val hands = when {
+                    // The standard pickup rehearsal exercises the left-hand slot on the same virtual photo.
+                    debugMode == DebugMode.PICKUP -> TrackedHands(left = rehearsedHand)
+                    debugMode == DebugMode.PHONE || debugMode?.usesVirtualHand == true -> TrackedHands(right = rehearsedHand)
+                    else -> localHands
+                }
                 calibration?.let { run ->
-                    val completedCorner = run.observe(now, hand, head)
+                    val completedCorner = run.observeHands(now, hands, head)
                     if (completedCorner != null) Log.i(LOG_TAG, "MANUAL_ALIGNMENT_CORNER $completedCorner")
                     if (head != null && run.complete) {
                         val issue = run.apply(simulation, head, widthMm / 1_000f, photo.aspect)
@@ -557,12 +611,14 @@ private fun PinchDropStage(
                     }
                 }
                 alignmentGuide = calibration?.guide
-                val handForGesture = hand.takeIf { calibration == null }
+                val handsForGesture = if (calibration == null) hands else TrackedHands.EMPTY
                 val placement = scenePlacement
                 if (placement != renderedPlacement) simulation.applyScenePlacement(placement)
                 val simulationNow = captureClock?.sample(now) { millis -> Log.i(LOG_TAG, "DEBUG_CARRY SAMPLE_$millis") } ?: now
-                val simulationHand = if (simulationNow == now) handForGesture else handForGesture?.copy(observedAtSeconds = simulationNow)
-                simulation.update(simulationNow, simulationHand, head)
+                val simulationHands = if (simulationNow == now) handsForGesture else {
+                    handsForGesture.map { it.copy(observedAtSeconds = simulationNow) }
+                }
+                simulation.updateHands(simulationNow, simulationHands, head)
                 renderer.render(simulation, retainedHead, showPhotoCard = virtualPhoto)
                 renderedPlacement = placement
                 val phase = when (simulation.status) {
@@ -580,13 +636,16 @@ private fun PinchDropStage(
                             val seed = simulation.reveal?.center
                             if (seed != null) movingHand?.let { Log.i(LOG_TAG, "DEBUG_CARRY " + it.releaseEvidence(seed)) }
                         }
-                        PickupStatus.REVEALED -> debugStartedAt = null
+                        PickupStatus.REVEALED -> {
+                            debugStartedAt = null
+                            restoreControlsAfterPhoto()
+                        }
                         else -> Unit
                     }
                 }
                 status = statusHint(
-                    headAvailable = head != null,
-                    handAvailable = hand != null,
+                    waitingForHead = head == null,
+                    handAvailable = !hands.isEmpty,
                     handPermissionMissing = !permissionGranted && handPermissionRequired &&
                         debugMode?.usesVirtualHand != true && debugMode != DebugMode.PHONE,
                     alignmentError = alignmentError,
@@ -602,10 +661,12 @@ private fun PinchDropStage(
             if (scene != selectedScene || reloadKey != requestedReload) return@LaunchedEffect
             sceneReady = false
             controlsExpanded = true
+            restoreControlsAfterPhoto()
             alignmentGuide = null
             loadFailed = true
             status = StageHint(R.string.model_error)
         } finally {
+            tracking.stop()
             lifecycle.removeObserver(cadenceObserver)
             runCatching { renderer?.close() }.onFailure { Log.w(LOG_TAG, "Renderer cleanup failed", it) }
         }
@@ -649,18 +710,18 @@ private class StageSpace(root: Entity) {
 }
 
 private fun statusHint(
-    headAvailable: Boolean,
+    waitingForHead: Boolean,
     handAvailable: Boolean,
     handPermissionMissing: Boolean,
     alignmentError: Int?,
     waitingForCommand: Boolean,
     status: PickupStatus,
 ): StageHint = when {
-    waitingForCommand && !headAvailable -> StageHint(R.string.waiting_head)
+    waitingForCommand && waitingForHead -> StageHint(R.string.waiting_head)
     status == PickupStatus.REVEALING -> StageHint(R.string.reveal_opening)
     status == PickupStatus.REVEALED -> StageHint(R.string.reveal_done)
     handPermissionMissing && !waitingForCommand -> StageHint(R.string.permission_hand)
-    !headAvailable -> StageHint(R.string.waiting_head)
+    waitingForHead -> StageHint(R.string.waiting_head)
     alignmentError != null -> StageHint(alignmentError)
     status == PickupStatus.NEEDS_PHOTO -> StageHint(R.string.phone_setup)
     !handAvailable -> StageHint(R.string.waiting_hand)
@@ -676,11 +737,12 @@ private fun PhotoCornerIssue.message(): Int = when (this) {
     PhotoCornerIssue.INVALID_MEASUREMENT, PhotoCornerIssue.OUT_OF_REACH -> R.string.align_tracking_retry
 }
 
-private fun virtualPhotoPose(head: HeadPose, aspect: Float): PhotoPose {
+private fun virtualPhotoPose(head: HeadPose, aspect: Float, rightHand: Boolean): PhotoPose {
     val forward = head.forward.normalizedOr(Vec3.FORWARD)
     val right = head.right
     val up = right.cross(forward).normalizedOr(Vec3.UP)
-    val center = head.position + forward * 0.62f - up * 0.12f + right * 0.09f
+    val offset = if (rightHand) 0.09f else -0.09f
+    val center = head.position + forward * 0.62f - up * 0.12f + right * offset
     return PhotoPose(center, right, up, 0.20f, aspect)
 }
 

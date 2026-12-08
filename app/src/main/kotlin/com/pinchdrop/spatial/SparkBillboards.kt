@@ -69,7 +69,6 @@ internal class SparkBillboards private constructor(
     private var emptyBuilds = 0
     private var staleBuilds = 0
 
-    val available: Boolean get() = !failed
     val hasPendingUpload: Boolean get() = upload != null
 
     fun draw(

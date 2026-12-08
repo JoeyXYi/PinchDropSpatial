@@ -27,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.IOException
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal const val RENDER_TAG = "PinchDropRender"
@@ -36,13 +35,14 @@ internal const val RENDER_TAG = "PinchDropRender"
 class SpatialExperienceRenderer(
     context: Context,
     private val stageRoot: Entity,
+    splatPerformanceMode: Boolean,
 ) : Closeable {
     private val appContext = context.applicationContext
     private val sceneEntity = child(stageRoot)
     private val sceneTransform = sceneEntity.transform()
-    private val sceneOpacity = OpacityControllerComponent()
-    private val fullScene = GaussianLayer(child(sceneEntity))
-    private val movingScene = GaussianLayer(child(sceneEntity))
+    private val sceneOpacity = OpacityControllerComponent(0f)
+    // Use the same native path and full cloud during the fade and steady viewing.
+    private val sceneComponent = GaussianSplattingComponent().apply { enablePerformanceMode = splatPerformanceMode }
     private val cardEntity = child(stageRoot)
     private val carriedEntity = child(stageRoot)
     private val frameEntity = child(stageRoot)
@@ -66,6 +66,7 @@ class SpatialExperienceRenderer(
     }
 
     private var sceneTargets: SceneRevealTargets? = null
+    private var sceneResource: GaussianSplattingResource? = null
     private var photoTexture: TextureResource? = null
     private var sparks: SparkBillboards? = null
     private var previousPhoto: PhotoPose? = null
@@ -78,64 +79,52 @@ class SpatialExperienceRenderer(
     private var sceneRequest = 0
     private var photoRequest = 0
     private var closed = false
-    private var sceneVisible = false
     private var frameVisible = false
     private var photoVisible = false
-    private var appliedScenePosition: Vec3? = null
-    private var appliedSceneScale = Float.NaN
-    private var appliedSceneOpacity = Float.NaN
-    private var motionTransition = 0
+    private var appliedSceneOpacity = 0f
 
     val hasPendingFinalUpload: Boolean get() = sparks?.hasPendingUpload == true
 
     init {
         sceneEntity.components.set(sceneOpacity)
+        sceneEntity.components.set(sceneComponent)
+        val scale = SceneModelPose.SCALE
+        sceneTransform.setScaleVector(Vector3(scale, scale, scale))
         cardEntity.components.set(ModelComponent(cardMesh, cardMaterial))
         carriedEntity.components.set(ModelComponent(carriedMesh.resource, carriedMaterial))
     }
 
-    suspend fun loadScene(modelAssetPath: String, motionAssetPath: String? = null) {
+    suspend fun loadScene(modelAssetPath: String) {
         check(!closed)
         updateCarriedPhoto(null, null)
         sparks?.discardPendingFrames()
         val request = ++sceneRequest
         val beganAt = SystemClock.elapsedRealtime()
         var pending: GaussianSplattingResource? = null
-        var pendingMotion: GaussianSplattingResource? = null
         try {
             val targets = withContext(Dispatchers.IO) {
                 val targets = loadSceneTargets(modelAssetPath)
                 pending = GaussianSplattingResource(modelAssetPath, LoadType.FROM_ASSETS)
-                pendingMotion = motionAssetPath?.let { path ->
-                    try {
-                        GaussianSplattingResource(path, LoadType.FROM_ASSETS)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        Log.w(RENDER_TAG, "MOTION_LOD_UNAVAILABLE path=$path", error)
-                        null
-                    }
-                }
                 targets
             }
             if (closed || request != sceneRequest) return
-            setSceneVisible(false)
-            fullScene.replace(checkNotNull(pending))
+            setSceneOpacity(0f)
+            sceneEntity.enabled = false
+            val previous = sceneResource
+            val resource = checkNotNull(pending)
+            sceneComponent.gaussianSplattingResource = resource
+            sceneResource = resource
             pending = null
-            movingScene.replace(pendingMotion)
-            pendingMotion = null
+            previous?.close()
             sceneTargets = targets
             previousReveal = null
-            motionTransition = 0
             Log.i(
                 RENDER_TAG,
                 "NATIVE_MODEL_PREPARED path=$modelAssetPath points=${targets?.size ?: 0} " +
                     "millis=${SystemClock.elapsedRealtime() - beganAt}",
             )
-            if (movingScene.loaded) Log.i(RENDER_TAG, "MOTION_LOD_PREPARED path=$motionAssetPath")
         } finally {
             pending?.close()
-            pendingMotion?.close()
         }
     }
 
@@ -201,12 +190,10 @@ class SpatialExperienceRenderer(
         if (closed) return
         updateCarriedPhoto(simulation.carriedPhoto, simulation.pouringPhoto)
         val reveal = simulation.reveal
-        val scene = reveal?.takeIf { it != previousReveal || it.progress < 0.96f }?.let { frame ->
-            SceneModelPose.at(if (movingScene.loaded) settledMotionPose(frame) else frame)
-        }
-        val sparkCount = sparks?.draw(simulation, head, reveal, scene, sceneTargets) ?: 0
+        val sparkScene = reveal?.takeIf { it.progress < 0.96f }?.let(SceneModelPose::at)
+        val sparkCount = sparks?.draw(simulation, head, reveal, sparkScene, sceneTargets) ?: 0
         updatePhone(simulation.photoPose, simulation.status, showPhotoCard, sparkCount)
-        updateReveal(reveal, scene, sceneTargets != null && sparks?.available == true)
+        updateReveal(reveal)
     }
 
     // The same mesh owns the color in the hand and in the outgoing stream. Its local coordinates
@@ -299,84 +286,39 @@ class SpatialExperienceRenderer(
         currentStatus = status
     }
 
-    private fun updateReveal(reveal: RevealFrame?, scene: SceneModelPose?, hasDepthWave: Boolean) {
-        if (reveal == previousReveal) return
+    private fun updateReveal(reveal: RevealFrame?) {
+        val previous = previousReveal
+        if (reveal == previous) return
         previousReveal = reveal
-        val startsAt = if (hasDepthWave) 0.23f else 0.035f
-        if (reveal == null || scene == null || !fullScene.loaded || reveal.progress < startsAt) {
-            setSceneVisible(false)
-            motionTransition = 0
+        if (reveal == null || sceneResource == null) {
+            setSceneOpacity(0f)
+            sceneEntity.enabled = false
             return
         }
-        val lastOrigin = appliedScenePosition
-        val exact = !sceneVisible || reveal.progress >= 1f || movingScene.loaded && reveal.progress >= MOTION_POSE_SETTLED
-        if (lastOrigin != scene.origin && (exact || lastOrigin == null || (scene.origin - lastOrigin).lengthSquared() >= 0.000_001f)) {
-            sceneTransform.setPosition(scene.origin.asVector3())
-            appliedScenePosition = scene.origin
-        }
-        if (!sceneVisible) sceneTransform.setQuaternion(basisRotation(scene.right, scene.down, scene.forward))
-        if (scene.scale != appliedSceneScale && (exact || abs(scene.scale - appliedSceneScale) >= 0.001f)) {
-            sceneTransform.setScaleVector(Vector3(scene.scale, scene.scale, scene.scale))
-            appliedSceneScale = scene.scale
-        }
-        val fadeDuration = if (hasDepthWave) 0.39f else 0.25f
-        val fade = ((reveal.progress - startsAt) / fadeDuration).coerceIn(0f, 1f)
+        val fade = ((reveal.progress - SCENE_FADE_START) / (SCENE_FADE_END - SCENE_FADE_START)).coerceIn(0f, 1f)
         val opacity = fade * fade * (3f - 2f * fade)
-        if (opacity != appliedSceneOpacity && (exact || opacity == 1f || abs(opacity - appliedSceneOpacity) >= 0.02f)) {
-            sceneOpacity.opacity = opacity
-            appliedSceneOpacity = opacity
+        // A preview can restart while the previous cloud is still visible.
+        if (opacity == 0f) setSceneOpacity(0f)
+        // The sparks carry the motion. The complete cloud fades in at its viewing pose.
+        if (previous?.destination != reveal.destination) {
+            sceneTransform.setPosition(reveal.destination.asVector3())
         }
-        updateMotionDetail(reveal.progress)
-        if (!sceneVisible) Log.i(RENDER_TAG, "GAUSSIAN_REVEAL_SHOW")
-        setSceneVisible(true)
-    }
-
-    private fun updateMotionDetail(progress: Float) {
-        if (!movingScene.loaded) {
-            fullScene.display(1f)
-            return
+        if (previous == null || previous.right != reveal.right || previous.up != reveal.up ||
+            previous.forward != reveal.forward) {
+            sceneTransform.setQuaternion(basisRotation(reveal.right, -reveal.up, reveal.forward))
         }
-        // The motion model retains the source footprint. Cross only after its pose has settled.
-        val crossing = easeOpacity(progress, MOTION_CROSSING_START, MOTION_CROSSING_END)
-        val highDetail = crossing
-        val lowDetail = 1f - crossing
-        if (motionTransition == 0) Log.i(RENDER_TAG, "MOTION_LOD_ACTIVE")
-        motionTransition = when {
-            lowDetail <= 0.001f -> {
-                if (motionTransition < 4) Log.i(RENDER_TAG, "MOTION_LOD_FULL_ONLY progress=$progress")
-                4
-            }
-            crossing >= 0.5f -> {
-                if (motionTransition < 3) Log.i(RENDER_TAG, "MOTION_LOD_COVERAGE_MID progress=$progress fullAlpha=$highDetail motionAlpha=$lowDetail")
-                3
-            }
-            highDetail > 0.001f -> {
-                if (motionTransition < 2) Log.i(RENDER_TAG, "MOTION_LOD_FULL_HANDOFF progress=$progress")
-                2
-            }
-            else -> 1
+        // Activate at the start of the reveal so the cloud can warm up before it becomes visible.
+        if (previous == null) sceneEntity.enabled = true
+        if (opacity > 0f) {
+            if (appliedSceneOpacity == 0f) Log.i(RENDER_TAG, "GAUSSIAN_REVEAL_SHOW")
+            setSceneOpacity(opacity)
         }
-        fullScene.display(highDetail)
-        movingScene.display(lowDetail)
     }
 
-    private fun easeOpacity(progress: Float, start: Float, end: Float): Float {
-        val amount = ((progress - start) / (end - start)).coerceIn(0f, 1f)
-        return amount * amount * (3f - 2f * amount)
-    }
-
-    private fun settledMotionPose(frame: RevealFrame): RevealFrame {
-        val travel = (frame.progress / MOTION_POSE_SETTLED).coerceIn(0f, 1f)
-        // Ease the last fifth into a stationary pose before the full cloud is first enabled.
-        val tail = ((travel - 0.8f) / 0.2f).coerceIn(0f, 1f)
-        val progress = (travel + 0.2f * tail * tail * (1f - tail)).coerceAtMost(1f)
-        return frame.copy(progress = progress)
-    }
-
-    private fun setSceneVisible(visible: Boolean) {
-        if (sceneVisible == visible) return
-        sceneEntity.enabled = visible
-        sceneVisible = visible
+    private fun setSceneOpacity(opacity: Float) {
+        if (appliedSceneOpacity == opacity) return
+        sceneOpacity.opacity = opacity
+        appliedSceneOpacity = opacity
     }
 
     override fun close() {
@@ -386,9 +328,8 @@ class SpatialExperienceRenderer(
         if (frameEntity.valid) frameEntity.destroy()
         if (cardEntity.valid) cardEntity.destroy()
         if (carriedEntity.valid) carriedEntity.destroy()
-        movingScene.close()
-        fullScene.close()
         if (sceneEntity.valid) sceneEntity.destroy()
+        sceneResource?.close()
         frameMaterial.close()
         cardMaterial.close()
         carriedMaterial.close()
@@ -399,9 +340,8 @@ class SpatialExperienceRenderer(
     }
 
     companion object {
-        private const val MOTION_POSE_SETTLED = 0.94f
-        private const val MOTION_CROSSING_START = 0.944f
-        private const val MOTION_CROSSING_END = 0.992f
+        private const val SCENE_FADE_START = 0.34f
+        private const val SCENE_FADE_END = 0.92f
 
         private fun decodePhoto(context: Context, path: String): Bitmap {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -422,52 +362,6 @@ class SpatialExperienceRenderer(
             getPixels(pixels, 0, width, 0, 0, width, height)
             return PhotoPixels(width, height, pixels)
         }
-    }
-}
-
-private class GaussianLayer(private val entity: Entity) : Closeable {
-    private val opacity = OpacityControllerComponent()
-    private var component: GaussianSplattingComponent? = null
-    private var resource: GaussianSplattingResource? = null
-    private var visible = false
-    private var appliedOpacity = Float.NaN
-
-    val loaded: Boolean get() = resource != null
-
-    init {
-        entity.components.set(opacity)
-    }
-
-    fun replace(incoming: GaussianSplattingResource?) {
-        display(0f)
-        val previous = resource
-        val current = component
-        if (current == null && incoming != null) {
-            val created = GaussianSplattingComponent().apply { gaussianSplattingResource = incoming }
-            entity.components.set(created)
-            component = created
-        } else {
-            current?.gaussianSplattingResource = incoming
-        }
-        resource = incoming
-        previous?.close()
-    }
-
-    fun display(amount: Float) {
-        val nextVisible = loaded && amount > 0.001f
-        if (nextVisible && (!visible || amount == 1f && appliedOpacity != 1f || abs(amount - appliedOpacity) >= 0.015f)) {
-            opacity.opacity = amount
-            appliedOpacity = amount
-        }
-        if (visible != nextVisible) {
-            entity.enabled = nextVisible
-            visible = nextVisible
-        }
-    }
-
-    override fun close() {
-        if (entity.valid) entity.destroy()
-        resource?.close()
     }
 }
 

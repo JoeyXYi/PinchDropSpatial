@@ -157,20 +157,14 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
         private set
 
     private var lastFrameAt = Double.NEGATIVE_INFINITY
-    private var lastHandAt = Double.NEGATIVE_INFINITY
-    private var lastFingertipsAt = Double.NEGATIVE_INFINITY
-    private var openSince = Double.NaN
-    private var pinchedSince = Double.NaN
+    private val leftHand = GestureHand()
+    private val rightHand = GestureHand()
+    private var pickupHand: GestureHand? = null
     private var pickupTime = Double.NaN
     private var readyTime = Double.NaN
     private var revealTime = Double.NaN
     private var revealViewerPosition: Vec3? = null
     private var pourStart: PourFrame? = null
-    private var palm: Vec3? = null
-    private var palmOffset: Vec3? = null
-    private var lastTrustedPalm: Vec3? = null
-    private var closedGrip: ClosedGrip? = null
-    private var lastTrustedGap = 0f
     private var horizontalForward = Vec3.FORWARD
     private var pickedUpFrom: PhotoPose? = null
     private var peelFromRight = false
@@ -179,9 +173,10 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
     val carriedPhoto: CarriedPhoto?
         get() {
             val held = status == PickupStatus.OPEN_TO_REVEAL
-            if ((!held && status != PickupStatus.COLLECTING) || !hasFreshHand()) return null
+            val hand = pickupHand ?: return null
+            if ((!held && status != PickupStatus.COLLECTING) || !hand.isFresh(lastFrameAt)) return null
             val source = pickedUpFrom ?: return null
-            val center = palm ?: return null
+            val center = hand.palm ?: return null
             val age = (lastFrameAt - pickupTime).toFloat().coerceAtLeast(0f)
             val fraction = if (held) 1f else {
                 val arrivals = if (peelFromRight) arrivalsFromRight else arrivalsFromLeft
@@ -204,9 +199,6 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
             val elapsed = (lastFrameAt - revealTime).toFloat().coerceAtLeast(0f)
             return if (elapsed >= PourFrame.DURATION_SECONDS) null else start.copy(elapsedSeconds = elapsed)
         }
-
-    private fun hasFreshHand() = lastFrameAt - lastHandAt <= CARRIER_FRESH_SECONDS &&
-        lastFrameAt - lastFingertipsAt <= CARRIER_FRESH_SECONDS
 
     fun calibrate(
         head: HeadPose,
@@ -249,12 +241,12 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
     /** Replay the experience from the same calibrated phone pose. */
     fun reset() {
         resetPickup()
+        leftHand.clearTimestamps()
+        rightHand.clearTimestamps()
         reveal = null
         pourStart = null
         revealTime = Double.NaN
         revealViewerPosition = null
-        lastHandAt = Double.NEGATIVE_INFINITY
-        lastFingertipsAt = Double.NEGATIVE_INFINITY
     }
 
     /** Changes the distance from the original release viewpoint along its locked world heading. */
@@ -287,7 +279,10 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
         )
     }
 
-    fun update(nowSeconds: Double, hand: TrackedHand?, head: HeadPose?) {
+    fun update(nowSeconds: Double, hand: TrackedHand?, head: HeadPose?) =
+        updateHands(nowSeconds, TrackedHands(right = hand), head)
+
+    internal fun updateHands(nowSeconds: Double, hands: TrackedHands, head: HeadPose?) {
         if (!nowSeconds.isFinite() || nowSeconds < lastFrameAt) return
         lastFrameAt = nowSeconds
         val validHead = head?.takeIf(::validHead)
@@ -302,57 +297,39 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
         }
 
         val source = photoPose ?: return
-        if (nowSeconds - lastHandAt > HAND_LOSS_GRACE || nowSeconds - lastFingertipsAt > FINGERTIP_LOSS_GRACE) {
-            resetPickup()
-        }
-        val observedAt = hand?.let { sample ->
-            (sample.observedAtSeconds ?: nowSeconds).takeIf {
-                it.isFinite() && nowSeconds - it in -MEASUREMENT_LEAD..HAND_LOSS_GRACE && it >= lastHandAt
+        if (pickupHand?.isLost(nowSeconds) == true) resetPickup()
+        val active = pickupHand
+        if (active == null) {
+            val leftPinched = leftHand.observe(nowSeconds, hands.left, validHead, carrying = false)
+            val rightPinched = rightHand.observe(nowSeconds, hands.right, validHead, carrying = false)
+            val chosen = when {
+                leftPinched && rightPinched -> {
+                    val leftDistance = checkNotNull(leftHand.palm).distanceTo(source.center)
+                    val rightDistance = checkNotNull(rightHand.palm).distanceTo(source.center)
+                    if (leftDistance <= rightDistance) leftHand else rightHand
+                }
+                leftPinched -> leftHand
+                rightPinched -> rightHand
+                else -> null
             }
-        }
-        // A short pose gap may preserve the flight, but it cannot confirm a pending gesture.
-        if (observedAt != null && observedAt - lastFingertipsAt > GESTURE_SAMPLE_GAP) {
-            openSince = Double.NaN
-            pinchedSince = Double.NaN
-        }
-        val gap = if (hand != null && observedAt != null) measureHand(observedAt, hand, validHead) else null
-        if (nowSeconds - lastHandAt > HAND_LOSS_GRACE || nowSeconds - lastFingertipsAt > FINGERTIP_LOSS_GRACE) {
+            if (chosen != null) beginPickup(nowSeconds, source, chosen)
+            else status = if (leftHand.ready || rightHand.ready) PickupStatus.READY else PickupStatus.OPEN_HAND
             return
         }
 
-        // Re-rendering an unchanged SDK sample must never make its gesture evidence last longer.
-        val evidenceTime = observedAt ?: nowSeconds
-        openSince = when {
-            gap == null -> Double.NaN
-            gap >= PINCH_OPEN -> openSince.orNow(evidenceTime)
-            gap > OPEN_EXIT -> openSince
-            else -> Double.NaN
-        }
-        val handIsOpen = gap != null && gap >= PINCH_OPEN && evidenceTime - openSince >= OPEN_CONFIRM
-
-        if (pickupTime.isNaN()) {
-            if (handIsOpen) status = PickupStatus.READY
-            pinchedSince = when {
-                status != PickupStatus.READY || gap == null -> Double.NaN
-                gap <= PINCH_CLOSE -> pinchedSince.orNow(evidenceTime)
-                gap < PINCH_EXIT -> pinchedSince
-                else -> Double.NaN
-            }
-            if (gap != null && gap <= PINCH_CLOSE && evidenceTime - pinchedSince >= PINCH_CONFIRM) {
-                beginPickup(nowSeconds, source)
-            }
-            return
-        }
-
-        if (handIsOpen && openSince - pickupTime < MINIMUM_HOLD) {
+        // Only the hand that gathered the photo may move it or release it.
+        val sample = if (active === leftHand) hands.left else hands.right
+        active.observe(nowSeconds, sample, validHead, carrying = true)
+        if (active.opened && active.openSince - pickupTime < MINIMUM_HOLD) {
             resetPickup()
+            active.ready = true
             status = PickupStatus.READY
             return
         }
 
         if (nowSeconds >= readyTime) {
             status = PickupStatus.OPEN_TO_REVEAL
-            if (handIsOpen && nowSeconds >= readyTime + RECEIPT_PAUSE && validHead != null) {
+            if (active.opened && nowSeconds >= readyTime + RECEIPT_PAUSE && validHead != null) {
                 val held = carriedPhoto
                 if (held != null) startReveal(nowSeconds, validHead, held.center, held)
             }
@@ -361,9 +338,10 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
 
     /** Captures the immutable state and table references for one physical frame without sampling particles. */
     fun snapshotSparks(): SparkSnapshot? {
-        if (status != PickupStatus.COLLECTING || !hasFreshHand()) return null
+        val hand = pickupHand ?: return null
+        if (status != PickupStatus.COLLECTING || !hand.isFresh(lastFrameAt)) return null
         val source = pickedUpFrom ?: return null
-        val target = palm ?: return null
+        val target = hand.palm ?: return null
         val age = (lastFrameAt - pickupTime).toFloat()
         return if (age <= 0.015f) null else FlyingSparks(dots, source, target, age, peelFromRight)
     }
@@ -372,53 +350,9 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
         snapshotSparks()?.forEachSpark(consumer)
     }
 
-    private fun measureHand(now: Double, hand: TrackedHand, head: HeadPose?): Float? {
-        val index = hand.indexTip?.takeIf(Vec3::isFinite)
-        val thumb = hand.thumbTip?.takeIf(Vec3::isFinite)
-        val measuredPalm = hand.palm?.takeIf(Vec3::isFinite)
-        val midpoint = if (index != null && thumb != null) (index + thumb) * 0.5f else null
-        val gap = if (index != null && thumb != null) index.distanceTo(thumb) else null
-        val measuredTarget = if (index == null || thumb == null || midpoint == null || gap == null) {
-            measuredPalm
-        } else {
-            lastFingertipsAt = now
-            val openingCenter = if (gap > PINCH_CLOSE) closedGrip?.followOpening(index, thumb) else null
-            val resolved = resolvePalm(midpoint, gap, measuredPalm, head, openingCenter)
-            if (gap <= PINCH_CLOSE && pickupTime.isFinite()) closedGrip = ClosedGrip(index, thumb, resolved)
-            resolved
-        }
-        if (measuredTarget != null) {
-            palm = measuredTarget
-            lastHandAt = now
-        }
-        return gap
-    }
-
-    private fun resolvePalm(midpoint: Vec3, gap: Float, measured: Vec3?, head: HeadPose?, openingCenter: Vec3?): Vec3 {
-        val offset = palmOffset ?: head?.let { -it.up * 0.032f - it.forward * 0.022f } ?: Vec3(0f, -0.032f, 0.022f)
-        val fromTips = openingCenter ?: (midpoint + offset)
-        if (measured == null || measured.distanceTo(midpoint) > MAX_PALM_TO_PINCH_METERS) return fromTips
-
-        // Some partial poses repeat the old PALM while both fingertips translate. Retain the last
-        // reliable offset until the palm itself moves again, so repeated packets cannot train in that error.
-        val prior = lastTrustedPalm
-        if (prior != null && measured.distanceTo(prior) < PALM_STILL_METERS) {
-            val disagreement = measured.distanceTo(fromTips)
-            val apertureChange = abs(gap - lastTrustedGap)
-            // Opening a thumb against a stationary index legitimately translates their midpoint.
-            if (apertureChange < 0.012f || disagreement > apertureChange * 0.55f + 0.006f) {
-                val followTips = smooth(0.010f, PALM_TIP_DISAGREEMENT_METERS, disagreement)
-                return measured + (fromTips - measured) * followTips
-            }
-        }
-        lastTrustedPalm = measured
-        lastTrustedGap = gap
-        palmOffset = measured - midpoint
-        return measured
-    }
-
-    private fun beginPickup(now: Double, source: PhotoPose) {
-        val target = palm ?: return
+    private fun beginPickup(now: Double, source: PhotoPose, hand: GestureHand) {
+        val target = checkNotNull(hand.palm)
+        pickupHand = hand
         sparkRevision++
         pickedUpFrom = source
         peelFromRight = (target - source.center).dot(source.right) >= 0f
@@ -432,17 +366,135 @@ class PickupSimulation(photo: PhotoPixels, targetParticleCount: Int = 1_400) {
         pickedUpFrom = null
         pickupTime = Double.NaN
         readyTime = Double.NaN
-        openSince = Double.NaN
-        pinchedSince = Double.NaN
-        palm = null
-        palmOffset = null
-        lastTrustedPalm = null
-        closedGrip = null
+        pickupHand = null
+        leftHand.resetGesture()
+        rightHand.resetGesture()
         status = if (photoPose == null) PickupStatus.NEEDS_PHOTO else PickupStatus.OPEN_HAND
     }
 
     private fun rememberHeading(head: HeadPose) {
         horizontalForward = Vec3(head.forward.x, 0f, head.forward.z).normalizedOr(horizontalForward)
+    }
+
+    /** The two hands keep separate timing and palm history, including before a pinch begins. */
+    private class GestureHand {
+        var ready = false
+        var opened = false
+            private set
+        var openSince = Double.NaN
+            private set
+        var palm: Vec3? = null
+            private set
+
+        private var lastHandAt = Double.NEGATIVE_INFINITY
+        private var lastFingertipsAt = Double.NEGATIVE_INFINITY
+        private var pinchedSince = Double.NaN
+        private var palmOffset: Vec3? = null
+        private var lastTrustedPalm: Vec3? = null
+        private var closedGrip: ClosedGrip? = null
+        private var lastTrustedGap = 0f
+
+        fun isFresh(now: Double): Boolean = now - lastHandAt <= CARRIER_FRESH_SECONDS &&
+            now - lastFingertipsAt <= CARRIER_FRESH_SECONDS
+
+        fun isLost(now: Double): Boolean = now - lastHandAt > HAND_LOSS_GRACE ||
+            now - lastFingertipsAt > FINGERTIP_LOSS_GRACE
+
+        fun resetGesture() {
+            ready = false
+            opened = false
+            openSince = Double.NaN
+            pinchedSince = Double.NaN
+            palm = null
+            palmOffset = null
+            lastTrustedPalm = null
+            closedGrip = null
+        }
+
+        fun clearTimestamps() {
+            lastHandAt = Double.NEGATIVE_INFINITY
+            lastFingertipsAt = Double.NEGATIVE_INFINITY
+        }
+
+        fun observe(now: Double, hand: TrackedHand?, head: HeadPose?, carrying: Boolean): Boolean {
+            if (isLost(now)) resetGesture()
+            val observedAt = hand?.let { sample ->
+                (sample.observedAtSeconds ?: now).takeIf {
+                    it.isFinite() && now - it in -MEASUREMENT_LEAD..HAND_LOSS_GRACE && it >= lastHandAt
+                }
+            }
+            // A short pose gap may preserve the flight, but it cannot confirm a pending gesture.
+            if (observedAt != null && observedAt - lastFingertipsAt > GESTURE_SAMPLE_GAP) {
+                openSince = Double.NaN
+                pinchedSince = Double.NaN
+            }
+            val gap = if (hand != null && observedAt != null) measureHand(observedAt, hand, head, carrying) else null
+            if (isLost(now)) return false
+
+            // Re-rendering an unchanged SDK sample must never extend its gesture evidence.
+            val evidenceTime = observedAt ?: now
+            openSince = when {
+                gap == null -> Double.NaN
+                gap >= PINCH_OPEN -> openSince.orNow(evidenceTime)
+                gap > OPEN_EXIT -> openSince
+                else -> Double.NaN
+            }
+            opened = gap != null && gap >= PINCH_OPEN && evidenceTime - openSince >= OPEN_CONFIRM
+            if (carrying) return false
+            if (opened) ready = true
+            pinchedSince = when {
+                !ready || gap == null -> Double.NaN
+                gap <= PINCH_CLOSE -> pinchedSince.orNow(evidenceTime)
+                gap < PINCH_EXIT -> pinchedSince
+                else -> Double.NaN
+            }
+            return gap != null && gap <= PINCH_CLOSE && evidenceTime - pinchedSince >= PINCH_CONFIRM
+        }
+
+        private fun measureHand(now: Double, hand: TrackedHand, head: HeadPose?, carrying: Boolean): Float? {
+            val index = hand.indexTip?.takeIf(Vec3::isFinite)
+            val thumb = hand.thumbTip?.takeIf(Vec3::isFinite)
+            val measuredPalm = hand.palm?.takeIf(Vec3::isFinite)
+            val gap = if (index != null && thumb != null) index.distanceTo(thumb) else null
+            val measuredTarget = if (index != null && thumb != null && gap != null) {
+                lastFingertipsAt = now
+                val midpoint = (index + thumb) * 0.5f
+                val openingCenter = if (gap > PINCH_CLOSE) closedGrip?.followOpening(index, thumb) else null
+                val resolved = resolvePalm(midpoint, gap, measuredPalm, head, openingCenter)
+                if (gap <= PINCH_CLOSE && carrying) closedGrip = ClosedGrip(index, thumb, resolved)
+                resolved
+            } else {
+                measuredPalm
+            }
+            if (measuredTarget != null) {
+                palm = measuredTarget
+                lastHandAt = now
+            }
+            return gap
+        }
+
+        private fun resolvePalm(midpoint: Vec3, gap: Float, measured: Vec3?, head: HeadPose?, openingCenter: Vec3?): Vec3 {
+            val offset = palmOffset ?: head?.let { -it.up * 0.032f - it.forward * 0.022f } ?: Vec3(0f, -0.032f, 0.022f)
+            val fromTips = openingCenter ?: (midpoint + offset)
+            if (measured == null || measured.distanceTo(midpoint) > MAX_PALM_TO_PINCH_METERS) return fromTips
+
+            // Some partial poses repeat the old PALM while both fingertips translate. Retain the last
+            // reliable offset until the palm itself moves again, so repeated packets cannot train in that error.
+            val prior = lastTrustedPalm
+            if (prior != null && measured.distanceTo(prior) < PALM_STILL_METERS) {
+                val disagreement = measured.distanceTo(fromTips)
+                val apertureChange = abs(gap - lastTrustedGap)
+                // Opening a thumb against a stationary index legitimately translates their midpoint.
+                if (apertureChange < 0.012f || disagreement > apertureChange * 0.55f + 0.006f) {
+                    val followTips = smooth(0.010f, PALM_TIP_DISAGREEMENT_METERS, disagreement)
+                    return measured + (fromTips - measured) * followTips
+                }
+            }
+            lastTrustedPalm = measured
+            lastTrustedGap = gap
+            palmOffset = measured - midpoint
+            return measured
+        }
     }
 
     private data class ClosedGrip(val index: Vec3, val thumb: Vec3, val center: Vec3) {

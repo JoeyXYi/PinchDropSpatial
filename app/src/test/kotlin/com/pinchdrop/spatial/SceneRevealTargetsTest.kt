@@ -46,7 +46,8 @@ class SceneRevealTargetsTest {
         val scenes = listOf(File("src/main/assets/scenes"), File("app/src/main/assets/scenes")).first { it.isDirectory }
         val head = HeadPose(Vec3(0f, 1.65f, 0f), Vec3.FORWARD, Vec3.UP)
         val issues = mutableListOf<String>()
-        for (id in listOf("00-autumn", "02-waterfall", "10-snow", "11-lake")) {
+        for (scene in SceneCatalog.entries) {
+            val id = scene.id
             val targets = File(scenes, "$id/reveal.pdr").inputStream().use { SceneRevealTargets.read(it) }
             val simulation = PickupSimulation(PhotoPixels(1, 1, intArrayOf(-1)))
             simulation.showPreview(1.0, head)

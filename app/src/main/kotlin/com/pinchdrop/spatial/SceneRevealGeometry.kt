@@ -5,7 +5,7 @@ import java.io.InputStream
 import kotlin.math.ln1p
 import kotlin.math.sqrt
 
-/** The source image camera uses right, down and forward axes. This pose also drives the native model. */
+/** Maps particle targets from the source camera's right, down and forward axes into the scene. */
 internal data class SceneModelPose(
     val origin: Vec3,
     val right: Vec3,
@@ -20,10 +20,17 @@ internal data class SceneModelPose(
     )
 
     companion object {
-        fun at(reveal: RevealFrame): SceneModelPose = SceneModelPose(
-            reveal.modelPosition, reveal.right, -reveal.up, reveal.forward,
-            0.86f * (0.027f + 0.973f * reveal.scaleProgress),
-        )
+        const val SCALE = 0.86f
+        private const val EXPANSION_END = 0.46f
+
+        fun at(reveal: RevealFrame): SceneModelPose {
+            val expansion = (reveal.progress / EXPANSION_END).coerceAtMost(1f)
+            val expanding = reveal.copy(progress = expansion)
+            return SceneModelPose(
+                expanding.modelPosition, expanding.right, -expanding.up, expanding.forward,
+                SCALE * (0.027f + 0.973f * expanding.scaleProgress),
+            )
+        }
     }
 }
 

@@ -13,48 +13,67 @@ internal data class AlignmentGuide(
 internal class PhoneAlignment(now: Double, quick: Boolean) {
     private val targets = if (quick) listOf(AlignmentPoint.CENTER) else CORNERS
     private val measurements = ArrayList<Vec3>(targets.size)
-    private val dwell = FingertipDwell()
+    private val leftDwell = FingertipDwell()
+    private val rightDwell = FingertipDwell()
     private var acceptAfter = now + FIRST_SETTLE_SECONDS
     private var deadline = now + STEP_TIMEOUT_SECONDS
-    private var leftPreviousCorner = false
 
     val complete: Boolean get() = measurements.size == targets.size
     val guide: AlignmentGuide?
         get() = targets.getOrNull(measurements.size)?.let { target ->
-            AlignmentGuide(target, measurements.size, targets.size, dwell.holdPercent)
+            AlignmentGuide(target, measurements.size, targets.size, maxOf(leftDwell.holdPercent, rightDwell.holdPercent))
         }
 
-    fun observe(now: Double, hand: TrackedHand?, head: HeadPose?): AlignmentPoint? {
-        if (complete || hand == null) {
-            if (!complete) dwell.clear()
+    fun observe(now: Double, hand: TrackedHand?, head: HeadPose?): AlignmentPoint? =
+        observeHands(now, TrackedHands(right = hand), head)
+
+    fun observeHands(now: Double, hands: TrackedHands, head: HeadPose?): AlignmentPoint? {
+        if (complete) return null
+        if (now < acceptAfter || head == null) {
+            leftDwell.clear()
+            rightDwell.clear()
             return null
         }
-        val target = targets[measurements.size]
-        val point = hand.indexTip
-        val viewer = head?.position
         val previous = measurements.lastOrNull()
-        if (now < acceptAfter || point == null || viewer == null ||
-            !point.isFinite() || point.distanceTo(viewer) !in 0.12f..1.5f
+        val left = observeCorner(now, hands.left, leftDwell, head.position, previous)
+        val right = observeCorner(now, hands.right, rightDwell, head.position, previous)
+        val measured = if (left != null && right != null) {
+            // A simultaneous hold favors the fingertip nearer the user's sightline.
+            val leftSightline = (left - head.position).normalizedOr(head.forward).dot(head.forward)
+            val rightSightline = (right - head.position).normalizedOr(head.forward).dot(head.forward)
+            if (leftSightline > rightSightline) left else right
+        } else {
+            left ?: right ?: return null
+        }
+        val target = targets[measurements.size]
+        measurements.add(measured)
+        leftDwell.clear()
+        rightDwell.clear()
+        acceptAfter = now + NEXT_SETTLE_SECONDS
+        deadline = now + STEP_TIMEOUT_SECONDS
+        return target
+    }
+
+    private fun observeCorner(
+        now: Double,
+        hand: TrackedHand?,
+        dwell: FingertipDwell,
+        viewer: Vec3,
+        previous: Vec3?,
+    ): Vec3? {
+        val point = hand?.indexTip
+        if (point == null || !point.isFinite() || point.distanceTo(viewer) !in 0.12f..1.5f ||
+            previous != null && point.distanceTo(previous) < MINIMUM_CORNER_MOVEMENT
         ) {
             dwell.clear()
             return null
         }
-        if (previous != null && !leftPreviousCorner) {
-            if (point.distanceTo(previous) < MINIMUM_CORNER_MOVEMENT) return null
-            leftPreviousCorner = true
-        }
         val measured = dwell.observe(point, hand.observedAtSeconds ?: now) ?: return null
         if (previous != null && measured.distanceTo(previous) < MINIMUM_CORNER_MOVEMENT) {
-            leftPreviousCorner = false
             dwell.clear()
             return null
         }
-        measurements.add(measured)
-        leftPreviousCorner = false
-        dwell.clear()
-        acceptAfter = now + NEXT_SETTLE_SECONDS
-        deadline = now + STEP_TIMEOUT_SECONDS
-        return target
+        return measured
     }
 
     fun expired(now: Double): Boolean = now >= deadline

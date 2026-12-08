@@ -73,13 +73,11 @@ internal fun StageControls(
     quickFallback: Boolean,
     widthMm: Int,
     placement: ScenePlacement?,
-    rightHand: Boolean,
     showPermission: Boolean,
     onScene: (SceneSpec) -> Unit,
     onCommand: (StageCommand) -> Unit,
     onWidthChange: (Int) -> Unit,
     onPlacementChange: (ScenePlacement.() -> ScenePlacement) -> Unit,
-    onToggleHand: () -> Unit,
     onPermission: () -> Unit,
     onRetry: () -> Unit,
     onHidePanel: () -> Unit,
@@ -179,11 +177,6 @@ internal fun StageControls(
                 StageButton(stringResource(R.string.choose_scene), modifier = Modifier.weight(1f)) {
                     page = ControlPage.SCENES
                 }
-                StageButton(
-                    stringResource(if (rightHand) R.string.switch_to_left_hand else R.string.switch_to_right_hand),
-                    modifier = Modifier.weight(1f),
-                    onClick = onToggleHand,
-                )
                 StageButton(stringResource(R.string.reset), modifier = Modifier.weight(1f), enabled = sceneReady) {
                     onCommand(StageCommand.REPLAY)
                 }

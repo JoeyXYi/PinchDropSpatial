@@ -23,8 +23,6 @@
     <string name="waiting_hand">把操作手举到可见范围，让食指和拇指露出。</string>
     <string name="permission_hand">允许手部追踪即可操作，也可直接预览。用手机时先打开同名照片，从左下角开始对准。</string>
     <string name="request_permission">允许手部追踪</string>
-    <string name="switch_to_left_hand">改用左手</string>
-    <string name="switch_to_right_hand">改用右手</string>
     <string name="lift_hand">先把手张开。</string>
     <string name="pinch_ready">捏合并保持。</string>
     <string name="pinch_collecting">保持捏合，等照片的颜色汇入掌心。</string>

@@ -23,8 +23,6 @@
     <string name="waiting_hand">Show the tracking hand with your index finger and thumb visible.</string>
     <string name="permission_hand">Allow hand tracking or choose Preview. For phone alignment, start at the matching photo’s bottom-left corner.</string>
     <string name="request_permission">Allow hand tracking</string>
-    <string name="switch_to_left_hand">Use left hand</string>
-    <string name="switch_to_right_hand">Use right hand</string>
     <string name="lift_hand">Open your hand to begin.</string>
     <string name="pinch_ready">Pinch and hold.</string>
     <string name="pinch_collecting">Hold while the color gathers in your palm.</string>
